@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 
 FPS = 30
-WIDTH, HEIGHT = 720, 1280
+PROFILES = {"preview": (720, 1280), "full-hd": (1080, 1920)}
 VARIANTS = (
     ("editorial", 15, 0, (0, 1, 2), 60),
     ("club-motion", 15, 4, (1, 2, 0), 60),
@@ -50,7 +50,7 @@ def inspect(probe, file):
         timeout=30))
 
 
-def render(ff, probe, audio, images, start, duration, cuts, out):
+def render(ff, probe, audio, images, start, duration, cuts, out, width, height, variant):
     if out.exists():
         raise FileExistsError(out)
     with tempfile.TemporaryDirectory(dir=out.parent) as temp:
@@ -58,14 +58,25 @@ def render(ff, probe, audio, images, start, duration, cuts, out):
         args = [ff, "-v", "error", "-y", "-nostdin"]
         filters = []
         for i, (a, b) in enumerate(zip(cuts, cuts[1:])):
-            args += ["-loop", "1", "-framerate", str(FPS), "-i", str(images[i % len(images)])]
-            filters.append(f"[{i}:v]scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=increase,"
-                           f"crop={WIDTH}:{HEIGHT},setsar=1,trim=end_frame={b-a},setpts=PTS-STARTPTS[v{i}]")
+            args += ["-i", str(images[i % len(images)])]
+            frames = b - a
+            # One decoded still per scene; zoompan emits the exact frame count.
+            # Alternate direction in Club Motion, keep other templates restrained.
+            amplitude = {"editorial": .045, "club-motion": .12, "extended-discovery": .075}[variant]
+            phase = f"on/{max(1, frames-1)}"
+            if variant == "club-motion" and i % 2:
+                phase = f"(1-{phase})"
+            zoom = f"1+{amplitude}*{phase}"
+            filters.append(f"[{i}:v]scale={width*2}:{height*2}:force_original_aspect_ratio=increase,"
+                           f"crop={width*2}:{height*2},setsar=1,"
+                           f"zoompan=z='{zoom}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':"
+                           f"d={frames}:s={width}x{height}:fps={FPS},"
+                           f"trim=end_frame={frames},setpts=PTS-STARTPTS[v{i}]")
         n = len(filters)
         graph = ";".join(filters) + ";" + "".join(f"[v{i}]" for i in range(n)) + f"concat=n={n}:v=1:a=0[v]"
         args += ["-ss", str(start), "-i", str(audio), "-filter_complex_threads", "1",
                  "-filter_complex", graph, "-map", "[v]", "-map", f"{n}:a:0", "-t", str(duration),
-                 "-c:v", "libx264", "-threads", "2", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                 "-c:v", "libx264", "-threads", "2", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
                  "-c:a", "aac", "-movflags", "+faststart", str(target)]
         subprocess.run(args, check=True, timeout=420)
         meta = inspect(probe, target)
@@ -73,7 +84,7 @@ def render(ff, probe, audio, images, start, duration, cuts, out):
         if len(meta["streams"]) != 2 or set(streams) != {"video", "audio"}:
             raise RuntimeError("Unexpected output streams")
         v, a = streams["video"], streams["audio"]
-        if (v["width"], v["height"], v["codec_name"], a["codec_name"]) != (WIDTH, HEIGHT, "h264", "aac"):
+        if (v["width"], v["height"], v["codec_name"], a["codec_name"]) != (width, height, "h264", "aac"):
             raise RuntimeError("Unexpected export format")
         if any(abs(float(s["duration"]) - duration) > .12 for s in (v, a)):
             raise RuntimeError("Output duration mismatch")
@@ -93,7 +104,9 @@ def main():
     parser.add_argument("--output", type=Path, required=True, help="New, unused output directory")
     parser.add_argument("--variant", choices=[v[0] for v in VARIANTS], required=True)
     parser.add_argument("--start", type=float, default=0, help="Base source start in seconds")
+    parser.add_argument("--profile", choices=PROFILES, default="preview")
     args = parser.parse_args()
+    width, height = PROFILES[args.profile]
     audio = args.audio.resolve(strict=True)
     images = [p.resolve(strict=True) for p in args.images]
     if not all(p.is_file() for p in [audio, *images]) or len(set(images)) != 3:
@@ -114,11 +127,12 @@ def main():
     source_images = [images[i] for i in order]
     image_hashes = [digest(p) for p in source_images]
     args.output.mkdir(parents=True, exist_ok=False)
-    result = render(args.ffmpeg, args.ffprobe, audio, source_images, start, duration, cuts, args.output / "video.mp4")
+    result = render(args.ffmpeg, args.ffprobe, audio, source_images, start, duration, cuts,
+                    args.output / "video.mp4", width, height, name)
     if digest(audio) != source_hash or [digest(p) for p in source_images] != image_hashes:
         (args.output / "video.mp4").unlink()
         raise RuntimeError("Source changed during render")
-    result.update(variant=name, start_seconds=start, fps=FPS, width=WIDTH, height=HEIGHT,
+    result.update(variant=name, start_seconds=start, fps=FPS, width=width, height=height, profile=args.profile, motion="center_zoom_v1",
                   cuts_frames=cuts, grid_source=provenance, audio_sha256=source_hash, images_sha256=image_hashes)
     (args.output / "manifest.json").write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps(result))
