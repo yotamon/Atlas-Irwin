@@ -10,59 +10,129 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: 526fc14281faa6cc7f698f446bb8e2f2edc6e823
-          persist-credentials: false
-      - name: Fetch publicly displayed release artwork
+      - name: Fetch public artist profile and track imagery
         shell: bash
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import hashlib, json, pathlib, urllib.request, re
-          root = pathlib.Path('live-archive')
+          import concurrent.futures, hashlib, html, json, pathlib, re, urllib.request, urllib.parse
+          from html.parser import HTMLParser
+          root=pathlib.Path("profile-archive")
           root.mkdir()
-          base = 'https://zhyjnpajlvwwbvuryeyv.supabase.co/storage/v1/object/public/public-media/c8d2e5a6-148c-4997-859a-b3e7bd75b54e/library/'
-          sources = [
-            ('Funkable EP/live-cover.webp', base+'0c7411c8-f1e7-435c-88f8-21d0fc117f99-cover.webp', 'public/releases/funkable-ep/cover.webp'),
-            ('Dancing In Color/live-cover.webp', base+'1782863903639-cover.webp', 'public/releases/dance-in-color/cover.webp'),
-            ('Love Like This/live-cover.webp', base+'bb3247a1-204b-4def-b288-71655f82b6f4-cover.webp', 'public/releases/love-like-this/cover.webp'),
-            ('Meet Me At The Dancefloor/live-cover.png', base+'adc9d17e-4366-4249-9da7-3cc47867dc0a-atlas_irwin_see_me_at_the_dancefloor_3000x3000.png', None),
-            ('Still Moving/soundcloud-cover.jpg', 'https://i1.sndcdn.com/artworks-xWGWHZxAfon5wE18-tdmVAg-large.jpg', None),
+          ua="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"
+          def read(url, max_bytes=8_000_000):
+              with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent":ua}),timeout=15) as resp:
+                  data=resp.read(max_bytes+1)
+                  if len(data)>max_bytes: raise ValueError("response too large")
+                  return data,resp.headers.get_content_type()
+          class Page(HTMLParser):
+              def __init__(self):
+                  super().__init__(); self.meta={}; self.links=[]
+              def handle_starttag(self,tag,attrs):
+                  a=dict(attrs)
+                  if tag=="meta" and a.get("content"): self.meta[a.get("property",a.get("name",""))]=a["content"]
+                  if tag=="a" and a.get("href"): self.links.append(a["href"])
+          def fetch_page(url):
+              data,_=read(url)
+              s=data.decode("utf8","replace"); p=Page(); p.feed(s)
+              return s,p
+          def save_image(item):
+              name,url,source=item
+              row={"file":name,"source_url":url,"profile_or_track":source}
+              try:
+                  # Only known public image delivery hosts. No login, private or streaming URLs.
+                  host=urllib.parse.urlparse(url).hostname or ""
+                  if host not in {"i1.sndcdn.com","i2.sndcdn.com","i3.sndcdn.com","i4.sndcdn.com","yt3.googleusercontent.com","i.ytimg.com","i.scdn.co","image-cdn-ak.spotifycdn.com","image-cdn-fa.spotifycdn.com"}:
+                      raise ValueError("unexpected image host")
+                  data,mime=read(url,15_000_000)
+                  if data.startswith(b"\xff\xd8\xff"): ext=".jpg"
+                  elif data.startswith(b"\x89PNG\r\n\x1a\n"): ext=".png"
+                  elif data.startswith(b"RIFF") and data[8:12]==b"WEBP": ext=".webp"
+                  else: raise ValueError("not image bytes")
+                  p=root/(name+ext); p.parent.mkdir(parents=True,exist_ok=True)
+                  p.write_bytes(data)
+                  row.update(file=str(p.relative_to(root)),status="downloaded",bytes=len(data),sha256=hashlib.sha256(data).hexdigest(),mime=mime)
+              except Exception as e: row.update(status="failed",error=str(e))
+              return row
+          sc="https://soundcloud.com/atlas-irwin"
+          yt="https://www.youtube.com/@AtlasIrwin"
+          sp="https://open.spotify.com/artist/5BHcMdmbmxYwIFzqZvE3pc"
+          items=[
+          ("SoundCloud/Profile Avatar","https://i1.sndcdn.com/avatars-UZnCt1zBzYpeYrcS-1iY0nA-t1080x1080.jpg",sc),
+          ("SoundCloud/Profile Banner","https://i1.sndcdn.com/visuals-001654396361-a560xe-original.jpg",sc),
+          ("YouTube/Profile Avatar","https://yt3.googleusercontent.com/TDQ2740krI5vVNCBhc0FpegZf6C92MS1qG7v62Nxf_gDrhZKxZqMPV7bMEuvJaZTAEz1TL51Xn8=s900-c-k-c0x00ffffff-no-rj",yt),
+          ("YouTube/Channel Banner","https://yt3.googleusercontent.com/AI1pRTHbxkHIBBe8cGp2Syh8VK0Gwfktsu2Li-6_wyqL6NkQn9if1AzWaWn9yDwExljDoQxWeQ=w2120-fcrop64=1,00005a57ffffa5a8-k-c0xffffffff-no-nd-rj",yt),
+          ("SoundCloud/Track Artwork/still-moving-high-resolution","https://i1.sndcdn.com/artworks-xWGWHZxAfon5wE18-tdmVAg-t1080x1080.jpg",sc+"/still-moving-original-mix"),
           ]
-          apple = json.load(urllib.request.urlopen('https://itunes.apple.com/lookup?id=1895148790&entity=album&country=us&limit=200',timeout=20))
-          folders = {1895148846:'Funkable EP',1895831152:'Love Like This',6770208988:'Dancing In Color',6794648530:'Meet Me At The Dancefloor'}
-          for a in apple.get('results', []):
-            if a.get('artistId')==1895148790 and a.get('collectionId') in folders:
-              url=a.get('artworkUrl100','')
-              if url.startswith('https://is1-ssl.mzstatic.com/') and url.endswith('/100x100bb.jpg'):
-                sources.append((folders[a['collectionId']]+'/apple-music-cover.jpg',url.replace('/100x100bb.jpg','/3000x3000bb.jpg'),None))
-          results=[]
-          for name,url,repo_path in sources:
-            row={'file':name,'source':url}
-            try:
-              with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'AtlasIrwin-MediaArchive/1.0'}),timeout=30) as resp:
-                data=resp.read(25_000_001)
-                mime=resp.headers.get_content_type()
-              assert len(data)<=25_000_000 and len(data)>100
-              assert data.startswith(b'\x89PNG\r\n\x1a\n') or data.startswith(b'\xff\xd8\xff') or (data.startswith(b'RIFF') and data[8:12]==b'WEBP'), 'not expected image bytes'
-              row.update(bytes=len(data),sha256=hashlib.sha256(data).hexdigest(),mime=mime)
-              if repo_path and pathlib.Path(repo_path).read_bytes()==data:
-                row.update(status='identical_to_repository',repository_path=repo_path)
-              else:
-                p=root/name
-                p.parent.mkdir(parents=True,exist_ok=True)
-                p.write_bytes(data)
-                row['status']='downloaded'
-            except Exception as e:
-              row.update(status='failed',error=str(e))
-            results.append(row)
-          (root/'live-source-manifest.json').write_text(json.dumps(results,indent=2))
-          print(json.dumps(results,indent=2))
+          notes=[]
+          slugs=set("a-beat-better a-body-made-of-disco baby-dont-stop be-my-man funkable-vocal-edit funkable goodie-shakin in-the-zone love-like-this no-big-deal see-me-dancin still-moving-original-mix thinking-about-you till-the-morning twilights".split())
+          try:
+              s,p=fetch_page(sc)
+              for link in p.links:
+                  m=re.fullmatch(r"/atlas-irwin/([a-z0-9][a-z0-9-]+)",urllib.parse.urlparse(link).path)
+                  if m and m.group(1) not in {"tracks","albums","sets","reposts","likes","followers","following","popular-tracks","spotlight","comments"}: slugs.add(m.group(1))
+          except Exception as e: notes.append({"source":sc,"error":str(e)})
+          def track(slug):
+              url=sc+"/"+slug
+              try:
+                  s,p=fetch_page(url)
+                  img=p.meta.get("og:image") or p.meta.get("twitter:image")
+                  title=p.meta.get("og:title","")
+                  if not img or "/artworks-" not in img: return None,{"source":url,"status":"no_verified_track_artwork"}
+                  return ("SoundCloud/Track Artwork/"+slug,img,url),{"source":url,"title":title,"status":"artwork_located"}
+              except Exception as e: return None,{"source":url,"error":str(e)}
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+              for item,note in pool.map(track,sorted(slugs)[:80]):
+                  notes.append(note)
+                  if item: items.append(item)
+          try:
+              s,p=fetch_page(sp)
+              if p.meta.get("og:image") and "Atlas Irwin" in p.meta.get("og:title",""): items.append(("Spotify/Profile Avatar",p.meta["og:image"],sp))
+              else: notes.append({"source":sp,"status":"profile artwork not exposed"})
+          except Exception as e: notes.append({"source":sp,"error":str(e)})
+          try:
+              s,p=fetch_page(yt+"/videos")
+              # Channel-owned uploads tab only; do not download video streams.
+              m=re.search(r"var ytInitialData\s*=\s*",s)
+              if m:
+                  data=json.JSONDecoder().raw_decode(s[m.end():])[0]
+                  def walk(v):
+                      if isinstance(v,dict):
+                          if "videoRenderer" in v:
+                              x=v["videoRenderer"]; vid=x.get("videoId")
+                              thumbs=x.get("thumbnail",{}).get("thumbnails",[])
+                              if vid and thumbs:
+                                  t=max(thumbs,key=lambda t:t.get("width",0))
+                                  title="".join(q.get("text","") for q in x.get("title",{}).get("runs",[]))
+                                  if re.fullmatch(r"[a-zA-Z0-9_-]{11}",vid):
+                                      items.append(("YouTube/Video Thumbnails/"+vid,t["url"],yt+"/videos"))
+                                      notes.append({"source":"https://www.youtube.com/watch?v="+vid,"title":title,"status":"listed upload"})
+                          for x in v.values(): walk(x)
+                      elif isinstance(v,list):
+                          for x in v: walk(x)
+                  # Only content of the selected Videos tab, not recommendations/navigation.
+                  for tab in data.get("contents",{}).get("twoColumnBrowseResultsRenderer",{}).get("tabs",[]):
+                      x=tab.get("tabRenderer",{})
+                      if x.get("selected") and x.get("content"): walk(x["content"])
+              else: notes.append({"source":yt+"/videos","status":"public uploads data unavailable"})
+          except Exception as e: notes.append({"source":yt+"/videos","error":str(e)})
+          items=list({i[0]:i for i in items}.values())
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool: rows=list(pool.map(save_image,items))
+          # Deduplicate identical bytes inside the platform archive, retaining source aliases.
+          seen={}
+          for row in rows:
+              if row["status"]!="downloaded": continue
+              h=row["sha256"]
+              if h in seen:
+                  (root/row["file"]).unlink()
+                  row.update(status="identical_to_archived_file",same_as=seen[h])
+              else: seen[h]=row["file"]
+          (root/"platform-source-manifest.json").write_text(json.dumps({"assets":rows,"discovery":notes},indent=2))
+          print(json.dumps({"assets":len(rows),"unique":len(seen),"failed":sum(r["status"]=="failed" for r in rows),"notes":notes},indent=2))
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: Atlas-Irwin-Live-Artwork-20261129
-          path: live-archive/
+          name: Atlas-Irwin-Public-Platform-Images-20261129
+          path: profile-archive/
           retention-days: 7
           compression-level: 0
