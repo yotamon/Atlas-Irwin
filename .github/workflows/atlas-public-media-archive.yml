@@ -8,29 +8,61 @@ permissions:
 jobs:
   archive:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
         with:
           ref: 526fc14281faa6cc7f698f446bb8e2f2edc6e823
           persist-credentials: false
-      - name: Collect only published artist assets
+      - name: Fetch publicly displayed release artwork
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p archive
-          cp -a public/atlas-* public/bio-image.* public/dark-bg.* public/light-bg.* public/hero-bg* public/android-chrome-*.png public/apple-touch-icon.png public/favicon* archive/
-          mkdir -p archive/releases
-          for release in dance-in-color funkable-ep love-like-this; do
-            mkdir -p "archive/releases/$release"
-            cp -a "public/releases/$release/cover.webp" "public/releases/$release/canvas.mp4" "public/releases/$release/release.json" "archive/releases/$release/"
-          done
-          cd archive
-          find . -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt
-          printf '%s\n' 'Source: yotamon/Atlas-Irwin @ 526fc14281faa6cc7f698f446bb8e2f2edc6e823' > SOURCE.txt
+          python3 - <<'PY'
+          import hashlib, json, pathlib, urllib.request, re
+          root = pathlib.Path('live-archive')
+          root.mkdir()
+          base = 'https://zhyjnpajlvwwbvuryeyv.supabase.co/storage/v1/object/public/public-media/c8d2e5a6-148c-4997-859a-b3e7bd75b54e/library/'
+          sources = [
+            ('Funkable EP/live-cover.webp', base+'0c7411c8-f1e7-435c-88f8-21d0fc117f99-cover.webp', 'public/releases/funkable-ep/cover.webp'),
+            ('Dancing In Color/live-cover.webp', base+'1782863903639-cover.webp', 'public/releases/dance-in-color/cover.webp'),
+            ('Love Like This/live-cover.webp', base+'bb3247a1-204b-4def-b288-71655f82b6f4-cover.webp', 'public/releases/love-like-this/cover.webp'),
+            ('Meet Me At The Dancefloor/live-cover.png', base+'adc9d17e-4366-4249-9da7-3cc47867dc0a-atlas_irwin_see_me_at_the_dancefloor_3000x3000.png', None),
+            ('Still Moving/soundcloud-cover.jpg', 'https://i1.sndcdn.com/artworks-xWGWHZxAfon5wE18-tdmVAg-large.jpg', None),
+          ]
+          apple = json.load(urllib.request.urlopen('https://itunes.apple.com/lookup?id=1895148790&entity=album&country=us&limit=200',timeout=20))
+          folders = {1895148846:'Funkable EP',1895831152:'Love Like This',6770208988:'Dancing In Color',6794648530:'Meet Me At The Dancefloor'}
+          for a in apple.get('results', []):
+            if a.get('artistId')==1895148790 and a.get('collectionId') in folders:
+              url=a.get('artworkUrl100','')
+              if url.startswith('https://is1-ssl.mzstatic.com/') and url.endswith('/100x100bb.jpg'):
+                sources.append((folders[a['collectionId']]+'/apple-music-cover.jpg',url.replace('/100x100bb.jpg','/3000x3000bb.jpg'),None))
+          results=[]
+          for name,url,repo_path in sources:
+            row={'file':name,'source':url}
+            try:
+              with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'AtlasIrwin-MediaArchive/1.0'}),timeout=30) as resp:
+                data=resp.read(25_000_001)
+                mime=resp.headers.get_content_type()
+              assert len(data)<=25_000_000 and len(data)>100
+              assert data.startswith(b'\x89PNG\r\n\x1a\n') or data.startswith(b'\xff\xd8\xff') or (data.startswith(b'RIFF') and data[8:12]==b'WEBP'), 'not expected image bytes'
+              row.update(bytes=len(data),sha256=hashlib.sha256(data).hexdigest(),mime=mime)
+              if repo_path and pathlib.Path(repo_path).read_bytes()==data:
+                row.update(status='identical_to_repository',repository_path=repo_path)
+              else:
+                p=root/name
+                p.parent.mkdir(parents=True,exist_ok=True)
+                p.write_bytes(data)
+                row['status']='downloaded'
+            except Exception as e:
+              row.update(status='failed',error=str(e))
+            results.append(row)
+          (root/'live-source-manifest.json').write_text(json.dumps(results,indent=2))
+          print(json.dumps(results,indent=2))
+          PY
       - uses: actions/upload-artifact@v4
         with:
-          name: Atlas-Irwin-Public-Media-20261129
-          path: archive/
+          name: Atlas-Irwin-Live-Artwork-20261129
+          path: live-archive/
           retention-days: 7
           compression-level: 0
