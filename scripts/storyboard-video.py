@@ -4,6 +4,7 @@ Run generation only with explicit --allow-remote-artwork. Audio stays local.
 """
 import argparse
 import hashlib
+import uuid
 import json
 import math
 import os
@@ -84,7 +85,76 @@ def safe_remote(url):
     return url
 
 
-def generate(root, data, ffprobe, max_new):
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise RuntimeError("Unexpected redirect; credential forwarding refused")
+
+
+def authenticated_token():
+    """Use only the operator's separately authorized local credential."""
+    token = os.environ.get("HF_TOKEN", "").strip()
+    if not token:
+        path = Path(os.environ.get("HF_TOKEN_PATH",
+                    str(Path(os.environ.get("HF_HOME", str(Path.home()/".cache/huggingface")))/"token")))
+        if path.is_file():
+            token = path.read_text().strip()
+    if not token:
+        raise RuntimeError("No local HF login; use hf auth login in a private terminal")
+    if not token.startswith("hf_") or any(c.isspace() for c in token):
+        raise RuntimeError("Invalid local HF credential")
+    opener = urllib.request.build_opener(NoRedirect())
+    request = urllib.request.Request("https://huggingface.co/api/whoami-v2",
+                                    headers={"Authorization":"Bearer "+token})
+    with opener.open(request,timeout=20) as resp:
+        account = json.load(resp)
+    # Fail closed: no automatic use of paid accounts or organizations.
+    if account.get("type") != "user" or account.get("isPro") is not False or account.get("orgs") != []:
+        raise RuntimeError("Zero-budget mode requires a verified free personal account without organizations")
+    return token
+
+
+def provider_request(url, token=None, data=None, content_type=None, timeout=30):
+    safe_remote(url)
+    headers = {"Authorization":"Bearer "+token} if token else {}
+    if content_type:
+        headers["Content-Type"] = content_type
+    request = urllib.request.Request(url, data=data, headers=headers)
+    return urllib.request.build_opener(NoRedirect()).open(request, timeout=timeout)
+
+
+def upload_artwork(source, token):
+    # No credential in argv, logs, receipts, or manifest. Fixed upload name.
+    boundary = uuid.uuid4().hex
+    ext = source.suffix.lower()
+    mime = {".png":"image/png",".jpg":"image/jpeg",".jpeg":"image/jpeg",".webp":"image/webp"}[ext]
+    prefix = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"files\"; "
+              f"filename=\"artwork{ext}\"\r\nContent-Type: {mime}\r\n\r\n").encode()
+    payload = prefix + source.read_bytes() + f"\r\n--{boundary}--\r\n".encode()
+    with provider_request(BASE+"/gradio_api/upload",token,payload,
+                          "multipart/form-data; boundary="+boundary,40) as resp:
+        return json.load(resp)[0]
+
+
+def status(root, data):
+    for shot in data["shots"]:
+        if shot["kind"] != "wan":
+            print(shot["id"], "local_input")
+            continue
+        source = local_file(root,shot["source"])
+        params = dict(provider=BASE, source_sha256=digest(source), prompt=shot["prompt"],
+                      negative=NEGATIVE, seed=int(shot.get("seed",42)),
+                      seconds=float(shot.get("seconds",4)), steps=6)
+        key = hashlib.sha256(json.dumps(params,sort_keys=True).encode()).hexdigest()
+        target = root/".wan-cache"/f"{key}.mp4"
+        receipt = target.with_suffix(".json")
+        record = json.loads(receipt.read_text()) if receipt.is_file() else {}
+        state = record.get("state","pending")
+        if state == "complete" and (not target.is_file() or record.get("sha256") != digest(target)):
+            state = "invalid_cache"
+        print(shot["id"], state)
+
+
+def generate(root, data, ffprobe, max_new, token=None, retry_quota=False):
     cache = root / ".wan-cache"
     cache.mkdir(exist_ok=True)
     created = 0
@@ -109,7 +179,11 @@ def generate(root, data, ffprobe, max_new):
                 print(f"CACHE {shot['id']} {target.name}", flush=True)
                 continue
         if receipt.exists():
-            raise RuntimeError(f"Unresolved prior generation for {shot['id']}; inspect receipt, do not auto-resubmit")
+            previous = json.loads(receipt.read_text())
+            if not (retry_quota and previous.get("state") == "quota_rejected" and not target.exists()):
+                raise RuntimeError(f"Unresolved prior generation for {shot['id']}; inspect receipt, do not auto-resubmit")
+            archived = receipt.with_name(receipt.stem+".rejected-"+uuid.uuid4().hex+".json")
+            receipt.replace(archived)
         if created >= max_new:
             raise RuntimeError("New generation limit reached; resume explicitly")
         if source.suffix.lower() not in (".png", ".jpg", ".jpeg", ".webp"):
@@ -117,34 +191,46 @@ def generate(root, data, ffprobe, max_new):
         if source.stat().st_size > 10_000_000:
             raise ValueError("Artwork exceeds upload limit")
         created += 1
-        uploaded = json.loads(subprocess.check_output(
-            ["curl", "-fsS", "--max-time", "40", "-F", f"files=@{source}", BASE+"/gradio_api/upload"], timeout=45))[0]
+        uploaded = upload_artwork(source, token)
         payload = [{"path": uploaded, "meta": {"_type":"gradio.FileData"}}, prompt, 6, NEGATIVE,
                    seconds, 1, 1, seed, False]
         # Persist submission intent BEFORE POST: a timeout is not permission to retry.
         write_json(receipt, {**params, "state": "submitting"})
-        req = urllib.request.Request(BASE+"/gradio_api/call/generate_video",
-                                     data=json.dumps({"data":payload}).encode(),
-                                     headers={"Content-Type":"application/json"})
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        with provider_request(BASE+"/gradio_api/call/generate_video",token,
+                              json.dumps({"data":payload}).encode(),"application/json",30) as resp:
             event_id = json.load(resp)["event_id"]
         if not isinstance(event_id, str) or not event_id.isalnum():
             raise ValueError("Unexpected event id")
         write_json(receipt, {**params, "state":"submitted", "event_id":event_id})
         event = None
-        with urllib.request.urlopen(BASE+"/gradio_api/call/generate_video/"+event_id, timeout=180) as resp:
+        with provider_request(BASE+"/gradio_api/call/generate_video/"+event_id,token,timeout=180) as resp:
             for line in resp:
                 line = line.decode().strip()
                 if line.startswith("event:"):
                     event = line[6:].strip()
                 if line.startswith("data:") and event == "error":
-                    raise RuntimeError("Free Space failed or quota unavailable; no paid fallback")
+                    # Only explicit provider quota rejection is safe to retry.
+                    try:
+                        err = json.loads(line[5:])
+                    except ValueError:
+                        err = {}
+                    quota = isinstance(err,dict) and (err.get("title") == "ZeroGPU quota exceeded" or
+                            "exceeded your zerogpu" in str(err.get("error","")).lower())
+                    write_json(receipt,{**params,"event_id":event_id,
+                                        "state":"quota_rejected" if quota else "provider_error"})
+                    raise RuntimeError("ZeroGPU quota exhausted; stop and resume after reset" if quota else
+                                       "Free Space failed; no paid fallback")
                 if line.startswith("data:") and event == "complete":
                     result = json.loads(line[5:])
                     url = safe_remote(result[0]["url"])
                     partial = target.with_suffix(".partial.mp4")
-                    subprocess.run(["curl","-fsS","--max-time","60","--max-filesize","50000000",
-                                    "-o",str(partial),url], check=True, timeout=65)
+                    with provider_request(url,token,timeout=60) as download, partial.open("wb") as out:
+                        size = 0
+                        for chunk in iter(lambda: download.read(1024*1024),b""):
+                            size += len(chunk)
+                            if size > 50_000_000:
+                                raise RuntimeError("Provider output too large")
+                            out.write(chunk)
                     seconds_actual = duration(partial, ffprobe, "video")
                     partial.replace(target)
                     write_json(receipt, {**params, "state":"complete","event_id":event_id,
@@ -240,20 +326,25 @@ def render(root, data, ffmpeg, ffprobe, profile, silent=False):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action",choices=("generate","render"))
+    parser.add_argument("action",choices=("generate","render","status"))
     parser.add_argument("project",type=Path)
     parser.add_argument("--ffmpeg",default="ffmpeg")
     parser.add_argument("--ffprobe",default="ffprobe")
     parser.add_argument("--profile",choices=PROFILES,default="reel")
     parser.add_argument("--allow-remote-artwork",action="store_true")
     parser.add_argument("--max-new",type=int,default=1,choices=range(1,5))
+    parser.add_argument("--authenticated",action="store_true",help="Use locally configured free HF account only")
+    parser.add_argument("--retry-quota",action="store_true",help="Explicitly retry only a confirmed quota rejection")
     parser.add_argument("--silent",action="store_true",help="Visual-only review; never silently substitutes for missing audio")
     args=parser.parse_args()
     root,data=load(args.project)
-    if args.action=="generate":
+    if args.action=="status":
+        status(root,data)
+    elif args.action=="generate":
         if not args.allow_remote_artwork:
             parser.error("Remote generation uploads the supplied artwork; explicit approval required")
-        generate(root,data,args.ffprobe,args.max_new)
+        token = authenticated_token() if args.authenticated else None
+        generate(root,data,args.ffprobe,args.max_new,token,args.retry_quota)
     else:
         render(root,data,args.ffmpeg,args.ffprobe,args.profile,args.silent)
 
