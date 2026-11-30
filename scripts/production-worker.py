@@ -42,7 +42,7 @@ def project_file(root, name):
     return p
 
 
-def execute(args, root, queue, path, job):
+def execute(args, root, queue, path, job, lock_fd):
     project = project_file(root, job["project"])
     profile = job["profile"]
     if profile not in PROFILES:
@@ -64,11 +64,11 @@ def execute(args, root, queue, path, job):
             if job.get("retry_quota"):
                 command.append("--retry-quota")
             subprocess.run(command, stdin=subprocess.DEVNULL, stdout=output,
-                           stderr=subprocess.STDOUT, check=True, timeout=1800)
+                           stderr=subprocess.STDOUT, check=True, timeout=1800, pass_fds=(lock_fd,))
         # No silent fallback or overwrite. Existing output requires explicit review.
         subprocess.run(base + ["render", str(project), *common, "--profile", profile],
                        stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
-                       check=True, timeout=3600)
+                       check=True, timeout=3600, pass_fds=(lock_fd,))
     job.update(state="complete", updated=time.time(),
                output=str(project.parent / "exports" / (profile + ".mp4")))
     write(path, job)
@@ -92,7 +92,7 @@ def work(args, root, queue):
             if pending:
                 _, path, job = min(pending, key=lambda x: (x[0], str(x[1])))
                 try:
-                    execute(args, root, queue, path, job)
+                    execute(args, root, queue, path, job, lock.fileno())
                 except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as err:
                     job.update(state="blocked", updated=time.time(), error=type(err).__name__)
                     write(path, job)
@@ -141,8 +141,8 @@ def main():
     elif args.action == "resume":
         if len(args.id) != 32 or any(c not in "0123456789abcdef" for c in args.id):
             parser.error("Invalid job id")
-        with (queue / ".worker.lock").open("a") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with (queue / ".resume.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
             path = queue / (args.id + ".json")
             job = json.loads(path.read_text())
             if job["state"] not in ("blocked", "interrupted"):
