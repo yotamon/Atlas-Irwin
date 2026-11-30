@@ -54,3 +54,19 @@ On a free-quota failure, preserve completed cache entries and inspect the submis
 3. Review generated shots individually, reject visual drift, replace failed shots with approved source assets.
 4. Integration with the existing Ensemblis creative-batch domain and UI: manifest, shot state, explicit generation approval, progress, cache, final render, review and export. No database or production deployment changes in this prototype.
 5. Acceptance: one real track, four independently generated storyboard shots, original master, clean cover reveal, visual review of actual playback, no paid calls. Then repeat with a second track.
+
+## Standalone worker (no chat runtime)
+
+The queue runner is a Linux process, not an MCP server. Run it directly on Podroid, Docker, or another Linux host. ChatGPT/CartShift may be used for development or remote shell access, but neither is imported, contacted, or required by the worker. The project root and its .production-queue directory must reside on a persistent volume.
+
+From the checkout (with Python 3.9+, ffmpeg and ffprobe on PATH):
+
+    python3 scripts/production-worker.py --root /workspace/production enqueue track-project/project.json --profile preview
+    python3 scripts/production-worker.py --root /workspace/production run --once
+    python3 scripts/production-worker.py --root /workspace/production status
+
+For approved, free remote generation, enqueue with --generate, then start the worker with run --allow-remote-artwork --authenticated (omit --once to keep polling). Install the official Hugging Face CLI separately and authenticate in the owner's private terminal; its local token is not part of the project or queue. Do not copy the ChatGPT connector credential. The engine's free-account guard is conservative; if identity verification fails, stop. A public Space may still fail or exhaust its quota.
+
+A single worker owns the queue using a local kernel lock. State is written atomically. Interrupted or blocked jobs remain on disk and are not automatically resubmitted. After inspecting the local log and generation receipts, use resume JOB_ID; add --retry-quota only for explicitly recorded quota rejection. Older ambiguous submitted receipts require reconciliation. Existing exports are not overwritten. Use a distinct project directory for each independently approved edit.
+
+Run the worker under the host's own supervisor or a Docker restart policy for automatic startup; this prototype does not install a daemon or change the device startup settings. The enqueue/status CLI is local; an Ensemblis web API, direct private Drive sync, autonomous concept/image generation and automatic recovery of ambiguous provider results are not implemented. The worker currently renders supplied storyboard assets, not a fully autonomous music-to-video studio. Do not expose the queue directory as a public write endpoint.
