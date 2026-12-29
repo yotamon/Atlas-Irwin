@@ -11,3 +11,4 @@ test-results/
 *.log
 *.tsbuildinfo
 docs/font-vendor-materials/
+tools/track-videos/

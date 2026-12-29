@@ -1,0 +1,10 @@
+__pycache__/
+.pytest_cache/
+# Music and artwork never belong in this public repository.
+inputs/
+*.wav
+*.mp3
+*.flac
+*.mp4
+*.npz
+*.npy

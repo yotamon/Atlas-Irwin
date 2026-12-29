@@ -7,6 +7,7 @@ const IGNORED_PREFIXES = [
   "e2e/",
   "tests/",
   "apps/library-bridge/",
+  "tools/track-videos/",
   "supabase/",
   "services/media-worker/tests/",
   "services/media-worker/benchmarks/",
