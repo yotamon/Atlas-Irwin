@@ -62,6 +62,8 @@ def _render_piece(first: int, count: int, target: str) -> str:
          "-preset", "veryfast", "-crf", "14", *BT709, "-threads", "1", part], stdin=subprocess.PIPE)
     try:
         for n in range(first, first + count):
+            if multiprocessing.parent_process() and not multiprocessing.parent_process().is_alive():
+                raise SystemExit("the render was stopped")  # or this worker would go on, writing into the next render's files
             ff.stdin.write(r.frame(n).tobytes())
     finally:
         ff.stdin.close()
