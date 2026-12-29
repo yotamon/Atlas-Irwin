@@ -31,6 +31,18 @@ def test_a_long_song_still_fits_the_shared_folder():
     assert (output.best_rate(420) + 320) * 1000 / 8 * 420 <= 450e6
 
 
+def test_drum_hits_land_on_the_beats(song_file):
+    import librosa
+
+    y, sr = librosa.load(song_file, sr=audio.SR)
+    at, strength = audio.hits(y, sr)["kick"]
+    beats = (at - 0.2) * 123 / 60
+    assert len(at) >= 40 and np.abs(beats - beats.round()).max() < 0.08
+    glow, spring = audio.responses(np.arange(0, 3, 0.01), np.array([1.0]), np.array([1.0]), 0.13)
+    assert glow[99] == 0 and glow[100] == 1 and spring.max() > 0.5 and spring.min() < -0.1
+    assert abs(spring[-1]) < 0.01
+
+
 def test_replacement_audio_is_aligned(song_file, tmp_path):
     late = tmp_path / "late.wav"
     output.ffmpeg("-i", song_file, "-af", "adelay=50:all=1", late)
@@ -76,6 +88,18 @@ def test_template_to_delivery(song_file, tmp_path, monkeypatch):
     picture = output.Renderer(project.look(cut), project.features).frame(100)
     left, right = picture[96, 20].astype(int), picture[96, 90].astype(int)
     assert left[0] > 200 > 50 > left[2] and right[2] > 200 > 50 > right[0]  # colours and sides survive
+
+    with pytest.raises(ProjectError, match="9:16"):
+        output.canvas(project, project.cut("full"), 4, tmp_path / "loop.mp4")
+    loop = output.canvas(project, cut, 5, tmp_path / "loop.mp4", seconds=3)
+    seen = output.subprocess.run(["ffprobe", "-v", "error", "-count_frames", "-show_entries", "stream=codec_type,nb_read_frames",
+                                  "-of", "csv=p=0", str(loop)], capture_output=True, text=True).stdout.split()
+    assert seen == ["video,72"]  # exactly three seconds, no sound
+    output.render(project, cut, **output.uhd_settings(cut), folder=project.build / "cuts" / "reel-4k")
+    master, = output.deliver(project, cut, tmp_path / "out", uhd=True)
+    assert master.name.endswith("(Reels and Stories, 4K).mp4")
+    wide = np.zeros((1080, 1920, 3), np.uint8)
+    assert cv2.imread(str(output.thumbnail(wide, tmp_path / "t.jpg"))).shape == (720, 1280, 3)
 
     with pytest.raises(ProjectError, match="does not match"):
         noise = tmp_path / "noise.wav"

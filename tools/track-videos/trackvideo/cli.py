@@ -217,13 +217,26 @@ def names(p: Project, wanted: str) -> list[str]:
 def render(a) -> None:
     p = Project(a.project)
     for name in names(p, a.cut):
-        output.render(p, p.cut(name), redo=a.redo, keep=a.keep)
+        cut = p.cut(name)
+        big = dict(**output.uhd_settings(cut), folder=p.build / "cuts" / f"{name}-4k") if a.uhd else {}
+        output.render(p, cut, redo=a.redo, keep=a.keep, **big)
 
 
 def deliver(a) -> None:
     p = Project(a.project)
     for name in names(p, a.cut):
-        output.deliver(p, p.cut(name), a.out, a.audio)
+        output.deliver(p, p.cut(name), a.out, a.audio, uhd=a.uhd)
+
+
+def canvas(a) -> None:
+    p = Project(a.project)
+    print(output.canvas(p, p.cut(a.cut), a.beat, a.out or p.build / "canvas.mp4", a.seconds))
+
+
+def thumbnail(a) -> None:
+    p = Project(a.project)
+    picture = Renderer(p.look(p.cut(a.cut)), p.features).frame(p.song.frame(a.beat))[..., ::-1]
+    print(output.thumbnail(picture, a.out or p.build / "thumbnail.jpg"))
 
 
 def main() -> None:
@@ -268,6 +281,15 @@ def main() -> None:
     c = command(deliver, "best-quality and phone files with sound, checked", cut="all")
     c.add_argument("--out", type=Path, required=True)
     c.add_argument("--audio", type=Path, help="swap in another file of the same mix, such as the final WAV; no re-render")
+    for run in (render, deliver):
+        sub.choices[run.__name__].add_argument("--uhd", action="store_true", help="the 4K master for YouTube, 3840x2160")
+    c = command(canvas, "a silent seamless loop for Spotify Canvas, from a vertical cut", cut=True)
+    c.add_argument("beat", type=float, help="where it starts")
+    c.add_argument("--seconds", type=float, default=7.5, help="3 to 8")
+    c.add_argument("--out", type=Path)
+    c = command(thumbnail, "a YouTube thumbnail from a wide cut", cut=True)
+    c.add_argument("beat", type=float)
+    c.add_argument("--out", type=Path)
     a = top.parse_args()
     try:
         a.run(a)

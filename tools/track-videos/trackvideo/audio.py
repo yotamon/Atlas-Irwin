@@ -149,8 +149,48 @@ def features(wav: Path, fps: int) -> dict[str, np.ndarray]:
     at = lambda x, times=T: np.interp(t, times, x).astype("f4")  # noqa: E731
     notes = np.stack([at(row, np.arange(C.shape[1]) * chop / sr) for row in C], 1)
     notes = np.clip(gaussian_filter1d(maximum_filter1d(notes, 5, axis=0), 1.6, axis=0) * 1.5, 0, 1)
-    return dict(kick=at(kick), mid=at(mid), hi=at(hi), energy=at(energy),
+    found = hits(y, sr)
+    pairs = [responses(t, *found[n], HITS[n][2]) for n in HITS]
+    bass = release(norm(np.sqrt((H[(f > 40) & (f < 160)] ** 2).sum(0)), 97), 0.10)
+    push = np.stack([*(p[0] for p in pairs), at(bass)], 1)
+    bounce = np.stack([*(p[1] for p in pairs), np.zeros(len(t), "f4")], 1)
+    return dict(hits=push, bounce=bounce, kick=at(kick), mid=at(mid), hi=at(hi), energy=at(energy),
                 spec=np.stack([at(c) for c in spec.T], 1), cqt=notes, duration=np.float64(len(y) / sr))
+
+
+HITS = {"kick": (30, 120, 0.13), "snare": (180, 3500, 0.16), "hat": (7000, 11000, 0.05)}  # Hz, Hz, seconds of decay
+
+
+def hits(y: np.ndarray, sr: int) -> dict[str, tuple[np.ndarray, np.ndarray]]:
+    """(seconds, strength 0..1) of every kick, snare or clap, and hat, found in the percussive half of the sound."""
+    import librosa
+
+    hop = 220
+    S = np.abs(librosa.stft(y, n_fft=1024, hop_length=hop))
+    _, drums = librosa.decompose.hpss(S, margin=(1.0, 1.5))
+    f = librosa.fft_frequencies(sr=sr, n_fft=1024)
+    out = {}
+    for name, (lo, hi, _) in HITS.items():
+        band = np.sqrt((drums[(f >= lo) & (f < hi)] ** 2).sum(0))
+        rise = np.maximum(np.diff(band, prepend=0), 0)
+        rise = rise / (np.percentile(rise, 99.3) or 1)
+        at = librosa.util.peak_pick(rise, pre_max=6, post_max=6, pre_avg=25, post_avg=25, delta=0.28, wait=10)
+        out[name] = (at * hop / sr, np.clip(rise[at], 0, 1))
+    return out
+
+
+def responses(t: np.ndarray, at: np.ndarray, strength: np.ndarray, decay: float) -> tuple[np.ndarray, np.ndarray]:
+    """For each moment: an envelope that starts exactly on the hit, and a spring that is pushed by it.
+
+    An envelope suits light and ink. The spring suits anything with weight: it swings past zero and settles.
+    """
+    glow, spring = np.zeros(len(t)), np.zeros(len(t))
+    for a, s in zip(at, strength):
+        i, j = np.searchsorted(t, (a, a + 1.6))
+        age = t[i:j] - a
+        glow[i:j] = np.maximum(glow[i:j], s * np.exp(-age / decay))
+        spring[i:j] += s * 1.6 * np.exp(-age / 0.22) * np.sin(2 * np.pi * 2.6 * age)
+    return glow.astype("f4"), np.clip(spring, -1.5, 1.5).astype("f4")
 
 
 def alignment(reference: Path, other: Path) -> tuple[float, float]:

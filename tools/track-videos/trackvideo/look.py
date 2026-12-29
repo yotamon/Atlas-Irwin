@@ -22,6 +22,8 @@ class Frame:
     mid: float
     hi: float
     energy: float
+    hits: tuple[float, ...]  # kick, snare or clap, hat, bass: exactly on each hit, then fading
+    bounce: tuple[float, ...]  # the same as a spring being pushed: swings past zero and settles
     shot: Shot
     cut: Cut
     song: Song
@@ -36,10 +38,12 @@ void main(){vec2 uv=vec2(vP.x/uAR,vP.y)*.5+.5;O=vec4(mix(texture(tB,uv).rgb,text
 # Shader access to the song. Optional: a look may include it or ignore it. No drawing in here.
 AUDIO_GLSL = """
 uniform float uT,uB,uK,uM,uH,uE,uFr,uAR,uPx,uFps; // seconds, beat, kick, mid, hi, energy, frame, aspect, pixel size, fps
-uniform vec4 uCam,uP; uniform sampler2D tEnv,tSpec,tCqt;
+uniform vec4 uCam,uP,uHit,uBounce; uniform sampler2D tEnv,tSpec,tCqt,tHits,tBounce; // uHit: kick, snare, hat, bass
 // Each lookup takes "ago" in seconds, so shapes can carry the last moments of the song.
 float agoRow(float ago,sampler2D s){return (max(uFr-ago*uFps,0.)+.5)/float(textureSize(s,0).y);}
 vec4 envAt(float ago){return texture(tEnv,vec2(.5,agoRow(ago,tEnv)));}                       // kick, mid, hi, energy
+vec4 hitAt(float ago){return texture(tHits,vec2(.5,agoRow(ago,tHits)));}
+vec4 bounceAt(float ago){return texture(tBounce,vec2(.5,agoRow(ago,tBounce)));}
 float specAt(float x,float ago){return texture(tSpec,vec2(clamp(x,.01,.99),agoRow(ago,tSpec))).r;} // x: 0 bass .. 1 treble
 float noteAt(int i,float ago){return texture(tCqt,vec2((float(i)+.5)/36.,agoRow(ago,tCqt))).r;}    // i: semitones above C3
 """
@@ -72,6 +76,15 @@ class Look:
 
     def uniforms(self, f: Frame) -> dict[str, Any]:
         """Extra or overriding uniforms for the scene shader. Unknown names are ignored."""
+        return {}
+
+    def meshes(self, f: Frame) -> dict[str, tuple[Any, Any, Any]]:
+        """Shapes that bend, redrawn for every frame: {texture name: (positions, values, triangles)}.
+
+        positions are 0..1 with y down, values are up to four numbers per point. The scene shader reads the values,
+        smoothly spread over the bent shape, from that texture; alpha is 0 where the shape is not. Carrying picture
+        coordinates instead of colours keeps the drawing sharp at any zoom (see atlas/puppet.py).
+        """
         return {}
 
     def post_uniforms(self, f: Frame) -> dict[str, Any]:

@@ -142,9 +142,15 @@ def phone_settings(width: int, height: int, seconds: float) -> dict:
     return {"audio": audio, "video": video, "width": round(width * scale / 2) * 2, "height": round(height * scale / 2) * 2}
 
 
-def best_rate(seconds: float) -> int:
+def best_rate(seconds: float, most: int = 18000) -> int:
     """kbit/s for the best-quality file: 18 Mbit/s, less for a long song so the shared folder can hold the file."""
-    return min(18000, int(BEST_LIMIT * 8 / seconds / 1000 - 320))
+    return min(most, int(BEST_LIMIT * 8 / seconds / 1000 - 384))
+
+
+def uhd_settings(cut: Cut) -> dict:
+    """Twice the size on each side. The scene is drawn at that size anyway for a cut with supersample=2, so the
+    drawing, its lines and its dots stay the same and only the final shrink is left out."""
+    return {"scale": 2.0, "supersample": max(1, cut.supersample // 2)}
 
 
 def safe_name(text: str) -> str:
@@ -160,12 +166,15 @@ def audio_filter(cut: Cut, seconds: float) -> list[str]:
     return ["-af", ",".join(chain)] if chain else []
 
 
-def deliver(project: Project, cut: Cut, out: Path, audio: Path | None = None, say=print) -> list[Path]:
-    """Mux the rendered cut with the song into a best-quality file and a phone file, then check both."""
+def deliver(project: Project, cut: Cut, out: Path, audio: Path | None = None, say=print, uhd: bool = False) -> list[Path]:
+    """Mux the rendered cut with the song into a best-quality file and a phone file, then check both.
+
+    With uhd, make only the 4K master, from `render --uhd`.
+    """
     song = project.song
-    silent = project.build / "cuts" / cut.name / "silent.mov"
+    silent = project.build / "cuts" / (cut.name + "-4k" * uhd) / "silent.mov"
     if not silent.is_file():
-        raise ProjectError(f"run `tv render {project.root} {cut.name}` first")
+        raise ProjectError(f"run `tv render {project.root} {cut.name}{' --uhd' * uhd}` first")
     if json.loads((silent.parent / "state.json").read_text())["fingerprint"] != project.fingerprint():
         say(f"note: {project.slug} changed after {cut.name} was rendered; this delivers the earlier render")
     first, count = cut.frame_range(song)
@@ -192,11 +201,24 @@ def deliver(project: Project, cut: Cut, out: Path, audio: Path | None = None, sa
     # Encode locally, then copy: the shared folder is a network mount.
     local = project.build / "deliver"
     local.mkdir(exist_ok=True)
+    if uhd:
+        master = out / f"{base}, 4K).mp4"
+        rate = best_rate(seconds, 36000)
+        say(f"{cut.name}: encoding the 4K master at {rate / 1000:.0f} Mbit/s")
+        ffmpeg(*inputs, "-c:v", "libx265", "-preset", "fast", "-x265-params", "log-level=error", "-tag:v", "hvc1",
+               "-b:v", f"{rate}k", "-maxrate", f"{int(rate * 1.45)}k", "-bufsize", f"{rate * 2}k",
+               "-c:a", "aac", "-b:a", "384k", *tail, local / "4k.mp4")
+        problems = check(local / "4k.mp4", (cut.width * 2, cut.height * 2), count, song.fps)
+        if problems:
+            raise RuntimeError(f"{master.name}: " + "; ".join(problems))
+        shutil.copyfile(local / "4k.mp4", master)
+        say(f"checked and saved {master} ({master.stat().st_size / 1e6:.0f} MB)")
+        return [master]
     say(f"{cut.name}: encoding the best-quality file")
     rate = best_rate(seconds)
     ffmpeg(*inputs, "-c:v", "libx264", "-preset", "medium", "-b:v", f"{rate}k",
            "-maxrate", f"{int(rate * 1.45)}k", "-bufsize", f"{rate * 2}k",
-           "-c:a", "aac", "-b:a", "320k", *tail, local / "best.mp4")
+           "-c:a", "aac", "-b:a", "384k", *tail, local / "best.mp4")
     s = phone_settings(cut.width, cut.height, seconds)
     say(f"{cut.name}: encoding the phone file, {s['width']}x{s['height']}")
     log = local / "twopass"
@@ -212,6 +234,44 @@ def deliver(project: Project, cut: Cut, out: Path, audio: Path | None = None, sa
         shutil.copyfile(made, final)
         say(f"checked and saved {final} ({final.stat().st_size / 1e6:.0f} MB)")
     return [best, phone]
+
+
+def canvas(project: Project, cut: Cut, beat: float, target: Path, seconds: float = 7.5, say=print) -> Path:
+    """A silent, seamless loop for Spotify Canvas (vertical, 3 to 8 s): plays forward, then back to where it began."""
+    if cut.width * 16 != cut.height * 9:
+        raise ProjectError("Canvas needs a 9:16 cut")
+    if not 3 <= seconds <= 8:
+        raise ProjectError("Canvas must last 3 to 8 seconds")
+    song = project.song
+    half = round(seconds * song.fps / 2) + 1
+    first, count = cut.frame_range(song)
+    start = song.frame(beat)
+    if start < first or start + half > first + count:
+        raise ProjectError("that beat is too close to the edge of the cut")
+    span = (song.beat(start / song.fps), song.beat((start + half) / song.fps))
+    silent = render(project, cut, span=span, folder=project.build / "canvas" / cut.name, say=say)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    # The turning frames appear once each, so nothing sticks at either end.
+    ffmpeg("-i", silent, "-filter_complex",
+           f"[0:v]split[a][b];[b]trim=start_frame=1:end_frame={half - 1},setpts=PTS-STARTPTS,reverse[r];[a][r]concat=n=2:v=1",
+           "-an", "-c:v", "libx264", "-preset", "slow", "-crf", "17", *BT709, "-movflags", "+faststart", target)
+    return target
+
+
+def thumbnail(picture, target: Path) -> Path:
+    """1280x720 JPEG under the 2 MB that YouTube accepts."""
+    import cv2
+
+    if picture.shape[1] * 9 != picture.shape[0] * 16:
+        raise ProjectError("a thumbnail needs a 16:9 cut")
+    small = cv2.resize(picture, (1280, 720), interpolation=cv2.INTER_AREA)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    for quality in range(95, 40, -5):
+        done, data = cv2.imencode(".jpg", small, [cv2.IMWRITE_JPEG_QUALITY, quality])
+        if done and len(data) < 1_950_000:
+            target.write_bytes(data.tobytes())
+            return target
+    raise ProjectError("the thumbnail does not fit in 2 MB")
 
 
 def check(path: Path, size: tuple[int, int], frames: int, fps: int, limit: int | None = None) -> list[str]:
