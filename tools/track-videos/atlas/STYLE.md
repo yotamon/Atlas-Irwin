@@ -36,6 +36,23 @@ behaves, not what is drawn.
 6. Something for the ending: return to the first image, changed.
 7. Clean edges at full size: cut-outs, seams, the corners of the frame.
 
+## The bar: what separates a professional music video from a moving cover
+
+Check every new video against these. The first two matter most.
+
+- **The artwork stays whole.** Never bend, stretch or warp the cover or anyone on it: no puppet joints, no liquify, no
+  waving hair or ribbons made by distorting the drawing. It reads as a filter, not as animation. Life comes
+  from the camera, from depth between clean layers, from light and ink, and from new elements drawn to move.
+- **Something changes.** The last image must mean more than the first. Say the change in one sentence ("she dances the
+  cover out of black and white") and let every shot carry it forward.
+- **Movement has weight.** Drawn elements strike on the beat with a small wind-up and an overshoot (`motion.poses`).
+  Use `uBounce` for heavy things and `uHit` for light.
+- **The band is heard in the picture.** Kick, clap, hat and bass each move a different thing, and only that thing.
+- **The camera has a reason.** Close for feeling, wide for release, a detail for rhythm. Change shot size at a cut;
+  two similar sizes in a row look like a mistake.
+- **There is depth.** Clean layers slide apart as the camera moves, light falls from one side.
+- **It is finished as a release**: 4K master, vertical cut, Canvas loop and thumbnail (see README).
+
 ## Avoid
 
 Glossy 3D or chrome people, generic mirror balls, neon signs, photographic nightclub stock, lens flares, rainbow
@@ -59,4 +76,5 @@ full render, delivery. A direction is cheap to change before the scenes exist an
 - Techniques (`ink.py`): stipple, labyrinth, halftone, engraving, woodcut, crosshatch, mezzotint. Use one, at most two.
 - `hold = 2` draws on twos, for a hand-animated feel. `Cut(..., shutter=4)` adds true motion blur, at four times the
   render time.
+- `motion.py`: springs, key poses, sway and hand-held drift.
 - `cover.py`: finds the art and lettering of a house-layout cover, reads its inks, enlarges and cuts out figures.

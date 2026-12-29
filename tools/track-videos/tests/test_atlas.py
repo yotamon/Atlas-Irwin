@@ -3,7 +3,7 @@ import cv2
 import numpy as np
 import pytest
 
-from atlas import cover, ink, looks, review
+from atlas import cover, ink, looks, motion, review
 from trackvideo import plan
 
 
@@ -88,3 +88,11 @@ def test_cover_layout_and_inks():
     assert names[0][1] > names[1][1] > 0.15
     with pytest.raises(ValueError):
         cover.layout(np.zeros((300, 300, 3), np.uint8))
+
+
+def test_poses_strike_on_the_beat_and_settle():
+    keys = [(0, 0), (2, 10)]
+    assert motion.poses(keys, 1.5, .5) == 0
+    assert motion.poses(keys, 8, .5) == pytest.approx(10, abs=.05)
+    path = [motion.poses(keys, b, .5) for b in np.linspace(1.5, 4, 100)]
+    assert max(path) > 10.2 and min(path) < 0  # overshoot and wind-up

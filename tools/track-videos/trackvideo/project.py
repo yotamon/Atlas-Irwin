@@ -15,7 +15,7 @@ from .look import Look
 from .timeline import Cut, Song
 
 ENGINE = Path(__file__).resolve().parent
-LOOK_FILES = ("ink.py", "ink.glsl", "kit.py", "cover.py")  # the parts of atlas/ that can change a pixel
+LOOK_FILES = ("ink.py", "ink.glsl", "kit.py", "cover.py", "motion.py")  # the parts of atlas/ that can change a pixel
 
 
 def home() -> Path:

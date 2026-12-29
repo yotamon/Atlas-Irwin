@@ -15,7 +15,7 @@ Every video must look completely different from the others, and all of them must
 | Tempo, beat grid, structure, edit plan, best Reel stretch | [STYLE.md](atlas/STYLE.md): what is always true, what must change | The idea |
 | Per-frame signals: kick, mids, highs, spectrum, notes | Print techniques: how ink lands on paper | Every scene, and what the music moves in it |
 | Shots, cameras, several cuts, held drawings, motion blur | Reading a cover: layout, lettering, inks, cut-outs | Palette, composition, transitions, framing |
-| Sheets, stills, previews, rendering, delivery checks | Memory of earlier looks, and a review against them | The edit: which shot on which beat |
+| Sheets, stills, previews, rendering, delivery checks | Movement with weight, memory of looks, review | The edit: which shot on which beat |
 
 The engine has no look. The house style shares how ink behaves, never what is drawn: no scenes, characters or
 objects. Do not copy scenes from an earlier video into a new one.
@@ -51,6 +51,17 @@ repository. Other looks go to a private folder (`TRACKVIDEO_LOOKS`).
 over, unless you say the change is contained: `--redo 48:64` re-renders only those beats, and `--keep` only fills in
 missing pieces.
 
+For the release, from the same project:
+
+```bash
+./tv render    ~/videos/my-song full --uhd     # then deliver full --uhd: a 3840x2160 master for YouTube
+./tv canvas    ~/videos/my-song reel 328 --out canvas.mp4      # Spotify Canvas: silent 7.5 s seamless loop
+./tv thumbnail ~/videos/my-song full 328 --out thumbnail.jpg   # 1280x720, under 2 MB
+```
+
+A 4K render costs little more than a normal one when the cut has `supersample=2`, because the scene is already drawn at
+that size. It looks the same, only finer.
+
 `deliver` writes a best-quality file and a phone file under 25 MB, and refuses to save either one if the size, frame
 count, sound length or colour tags are wrong, or if there is silence or an unexpected black stretch.
 
@@ -64,7 +75,8 @@ corrects a different start offset.
 - `look.json`: the idea in one sentence and the six choices that set this video apart (`AXES` in `atlas/looks.py`).
 - `video.py`: defines `LOOK` (an `atlas.AtlasLook`, or a bare `trackvideo.Look`) and `CUTS`. The two standard cuts are `full` (1920x1080) and `reel`
   (1080x1920, about 32 s around a drop). Recompose the vertical one for the tall frame; do not crop the wide one.
-- `scenes/`: shaders. The engine sets `uT uB uK uM uH uE uFr uFps uAR uPx uCam uP` and the tables `tEnv tSpec tCqt`;
+- `scenes/`: shaders. The engine sets `uT uB uK uM uH uE uFr uFps uAR uPx uCam uP`, the
+  drum hits `uHit uBounce` and the tables `tEnv tSpec tCqt tHits tBounce`;
   see `trackvideo/look.py` for what they hold and for optional lookup helpers. `AtlasLook` adds the inks and techniques
   in `atlas/ink.glsl`.
 
