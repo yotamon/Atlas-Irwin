@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import hashlib
-import importlib
+import importlib.util
 import json
 import os
 import sys
@@ -15,6 +15,7 @@ from .look import Look
 from .timeline import Cut, Song
 
 ENGINE = Path(__file__).resolve().parent
+LOOK_FILES = ("ink.py", "ink.glsl", "kit.py", "cover.py")  # the parts of atlas/ that can change a pixel
 
 
 def home() -> Path:
@@ -71,8 +72,13 @@ class Project:
 
     @cached_property
     def _video(self):
-        sys.path.insert(0, str(self.root))
-        return importlib.import_module("video")
+        sys.path.insert(0, str(self.root))  # for a project's own helper modules
+        # Named after the folder, so two projects opened together do not get each other's video.
+        spec = importlib.util.spec_from_file_location(f"video_{self.build.name}", self.root / "video.py")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        spec.loader.exec_module(module)
+        return module
 
     @property
     def cuts(self) -> dict[str, Cut]:
@@ -90,7 +96,7 @@ class Project:
         """Changes whenever anything that can alter a pixel changes."""
         h = hashlib.sha1()
         source = [p for p in self.root.rglob("*") if p.suffix in {".py", ".glsl"}]
-        files = sorted(source) + sorted(ENGINE.glob("*.py")) + [self.features_path]
+        files = sorted(source) + sorted(ENGINE.glob("*.py")) + [ENGINE.parent / "atlas" / n for n in LOOK_FILES] + [self.features_path]
         files += sorted(p for p in self.layers.rglob("*") if p.is_file())
         for p in files:
             h.update(p.name.encode() + b"\0" + p.read_bytes())

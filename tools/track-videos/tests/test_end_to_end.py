@@ -76,3 +76,29 @@ def test_template_to_delivery(song_file, tmp_path, monkeypatch):
         noise = tmp_path / "noise.wav"
         output.ffmpeg("-f", "lavfi", "-i", "anoisesrc=d=24:c=pink", noise)
         output.deliver(project, cut, tmp_path / "out", audio=noise)
+
+
+@pytest.mark.skipif(not gl_works(), reason="needs EGL")
+def test_held_drawings_and_motion_blur(song_file, tmp_path, monkeypatch):
+    monkeypatch.setenv("TRACKVIDEO_HOME", str(tmp_path / "home"))
+    cv2.imwrite(str(tmp_path / "cover.png"), np.zeros((64, 64, 3), np.uint8))
+    root = tmp_path / "bar"
+    for args in (["new", root, "--title", "Bar", "--audio", song_file, "--cover", tmp_path / "cover.png"], ["analyze", root]):
+        monkeypatch.setattr("sys.argv", ["tv", *map(str, args)])
+        cli.main()
+    (root / "scenes" / "bar.glsl").write_text("vec3 scene(vec2 p){return vec3(step(abs(p.x-mod(uT*4.,2.)+1.),.1));}")
+    (root / "video.py").write_text(
+        "from atlas import AtlasLook\nfrom trackvideo import Cut, Shot\n"
+        "class LOOK(AtlasLook):\n    hold = 2\n"
+        "CUTS = [Cut('held', 96, 96, [Shot(0, 'bar')], start=0), Cut('blurred', 96, 96, [Shot(0, 'bar')], start=0, shutter=8)]\n")
+    project = Project(root)
+    held = output.Renderer(project.look(project.cut("held")), project.features)
+    first = project.cut("held").frame_range(project.song)[0] + 1
+    same = [np.array_equal(held.frame(first + i), held.frame(first + i + 1)) for i in range(4)]
+    assert same in ([True, False, True, False], [False, True, False, True])
+
+    blurred = output.Renderer(project.look(project.cut("blurred")), project.features)
+    blurred.look.hold = held.look.hold = 1
+    n = first + 5
+    sharp, soft = held.frame(n)[48, :, 0], blurred.frame(n)[48, :, 0]
+    assert (soft > 10).sum() > (sharp > 10).sum() + 2  # smeared along the movement

@@ -91,9 +91,9 @@ class Renderer:
         target[1].use()
         vao.render()
 
-    def _moment(self, n: int, index: int) -> Frame:
+    def _moment(self, n: float, index: int) -> Frame:
         t, F = n / self.song.fps, self.features
-        k = min(n, len(F["kick"]) - 1)
+        k = min(int(n), len(F["kick"]) - 1)
         return Frame(n, t, self.song.beat(t), *(float(F[x][k]) for x in ("kick", "mid", "hi", "energy")),
                      self.cut.shots[index], self.cut, self.song)
 
@@ -102,10 +102,15 @@ class Renderer:
         if name not in self._programs:
             self._programs[name] = self._program(self.look.scene(name))
         p = tuple(float(v(f.beat) if callable(v) else v) for v in f.shot.p)
+        camera = tuple(self.look.camera(f))
+        if self.look.hold > 1:
+            # Hold from the start of the shot, so a cut never lands on a stale drawing.
+            first = max(0, math.ceil(self.song.seconds(f.shot.beat) * self.song.fps - 1e-6))
+            f = self._moment(max(first, f.n - (int(f.n) - first) % self.look.hold), self.cut.shots.index(f.shot))
         uniforms = dict(
             uT=f.t, uB=f.beat, uK=f.kick, uM=f.mid, uH=f.hi, uE=f.energy, uFr=float(f.n), uFps=float(self.song.fps),
             uAR=self.aspect, uPx=2 / (self.height * self.supersample),
-            uCam=tuple(self.look.camera(f)), uP=p,
+            uCam=camera, uP=p,
         )
         uniforms.update(self.look.uniforms(f))
         self._run(self._programs[name], target, uniforms, self.textures)
@@ -114,6 +119,13 @@ class Renderer:
         """Song frame n as an RGB array."""
         n = min(max(n, 0), self.song.frames - 1)
         index = self.cut.shot_index(self.song.beat(n / self.song.fps))
+        if self.cut.shutter <= 1:
+            return self._picture(n, index)
+        # Half-open shutter, averaged as light rather than as pixel values. The shot is fixed, so cuts stay clean.
+        light = sum((self._picture(n + i / self.cut.shutter / 2, index) / 255.0) ** 2.2 for i in range(self.cut.shutter))
+        return ((light / self.cut.shutter) ** (1 / 2.2) * 255).round().astype(np.uint8)
+
+    def _picture(self, n: float, index: int) -> np.ndarray:
         f = self._moment(n, index)
         shot, mix = f.shot, 1.0
         self._draw(f, self._shot[0])
@@ -122,7 +134,7 @@ class Renderer:
             mix = max(since / shot.transition_beats, 0.0)
             self._draw(self._moment(n, index - 1), self._shot[1])
         uniforms = dict(
-            uMix=mix, uKind=float(shot.transition), uAR=self.aspect, uT=f.t, uB=f.beat, uK=f.kick, uSeed=float(n % 3)
+            uMix=mix, uKind=float(shot.transition), uAR=self.aspect, uT=f.t, uB=f.beat, uK=f.kick, uSeed=float(int(n) % 3)
         )
         uniforms.update(self.look.post_uniforms(f))
         self._run(self._post, self._out, uniforms, {"tA": self._shot[0][0], "tB": self._shot[1][0], **self.textures})

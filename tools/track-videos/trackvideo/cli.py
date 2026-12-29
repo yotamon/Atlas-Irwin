@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 from . import audio, output
+from . import plan as planning
 from .project import Project, ProjectError
 from .renderer import Renderer, middle_beats
 
@@ -78,6 +79,83 @@ def analyze(a) -> None:
         print("wrote bpm and beat0 to song.json")
 
 
+def analysis(p: Project) -> dict:
+    path = p.build / "analysis.json"
+    if not path.is_file():
+        raise ProjectError(f"run `tv analyze {p.root}` first")
+    return json.loads(path.read_text())
+
+
+def look_file(p: Project) -> dict:
+    path = p.root / "look.json"
+    return json.loads(path.read_text("utf-8")) if path.is_file() else {}
+
+
+def brief(a) -> None:
+    """Writes brief.md: what the song does, what the cover offers, and directions nobody has used yet."""
+    import cv2
+
+    from atlas import cover, looks
+
+    p = Project(a.project)
+    target = p.root / "brief.md"
+    if target.exists() and not a.force:
+        raise ProjectError(f"{target} exists; --force replaces it")
+    beat = p.song.beat_seconds
+    parts = planning.sections(analysis(p)["bars"])
+    plan = planning.as_dict(parts, beat)
+    clock = lambda b: f"{int(p.song.seconds(b) // 60)}:{max(p.song.seconds(b), 0) % 60:04.1f}"  # noqa: E731
+    picture = cv2.imread(str(p.input("cover")))
+    try:
+        x, y, w, h = cover.layout(picture).art
+        art, framed = picture[y:y + h, x:x + w], "house layout found: `atlas.cover.layout` gives the art and both lines of lettering"
+    except ValueError as e:
+        art, framed = picture, str(e)
+    earlier = [e for e in looks.load() if e["name"] != p.slug]
+    starts = [f"{b} ({k})" if i == 0 or plan["shots"][i - 1][1] != k else str(b) for i, (b, k) in enumerate(plan["shots"])]
+    lines = [f"# {p.song.title}: video brief", "",
+             "Fill in the idea before writing any code. Read `atlas/STYLE.md` first.", "",
+             "## The idea", "", "One sentence: ", "", "Why it belongs to this song and no other: ", "",
+             "What the viewer remembers a day later: ", "",
+             "## The song", "", f"{p.song.bpm:g} bpm, {clock(p.song.beat(p.song.duration))} long.", "",
+             "| Beats | Time | Part | Bass | Treble |", "| --- | --- | --- | --- | --- |"]
+    lines += [f"| {s.start} to {s.end} | {clock(s.start)} | {s.kind} | {s.bass:.2f} | {s.treble:.2f} |" for s in parts]
+    lines += ["", "Best stretches for the Reel:", ""]
+    lines += [f"- beats {w['start']} to {w['end']} ({w['seconds']} s), drop at {w['drop']}" for w in plan["reels"][:3]] or ["- no clear drop; choose by ear"]
+    lines += ["", "First pass at the shot starts: " + ", ".join(starts), "",
+              "## The cover", "", framed + ".", "",
+              "Inks, by area: " + ", ".join(f"#{c} ({s:.0%})" for c, s in cover.inks(art)), "",
+              "## Looks already used", ""]
+    lines += [f"- **{e['title']}**: {e['idea']} ({', '.join(e['axes'].values())})" for e in earlier] or ["- none"]
+    lines += ["", "## Directions far from all of them", "",
+              "Starting points, not orders. The song and the cover decide; swap any choice that does not fit.", ""]
+    for i, c in enumerate(looks.suggest(earlier, p.song.title), 1):
+        lines += [f"{i}. " + "; ".join(f"{k}: **{v}** ({looks.AXES[k][v]})" for k, v in c.items())]
+    target.write_text("\n".join(lines) + "\n", "utf-8")
+    print(target)
+
+
+def review(a) -> None:
+    """Exit code 1 when something must be fixed."""
+    from atlas import looks
+    from atlas.review import review as watch
+
+    p = Project(a.project)
+    chosen = look_file(p)
+    failed = False
+    for name in names(p, a.cut):
+        print(f"watching {name}")
+        findings, sign = watch(p, p.cut(name), analysis(p), chosen.get("axes", {}))
+        for f in findings:
+            print(f"  {f.level:4s} {f.text}")
+        failed |= any(f.level == "fix" for f in findings)
+        if a.remember and name == "full":
+            if not chosen.get("idea") or set(chosen.get("axes", {})) != set(looks.AXES):
+                raise ProjectError("look.json needs an idea and a choice for each of: " + ", ".join(looks.AXES))
+            print("remembered in", looks.remember(p.slug, p.song.title, chosen["idea"], chosen["axes"], sign, a.released))
+    sys.exit(1 if failed else 0)
+
+
 def prepare(a) -> None:
     """Runs the project's prepare.py, which gets COVER and LAYERS (an output folder)."""
     p = Project(a.project)
@@ -105,6 +183,11 @@ def sheet(a) -> None:
     cut = p.cut(a.cut)
     r = Renderer(p.look(cut), p.features, a.size / min(cut.width, cut.height))
     beats = [float(b) for b in a.beats.split(",")] if a.beats else middle_beats(cut, p.song)
+    if a.zones:
+        from atlas.review import safe_zones
+
+        plain = r.frame
+        r.frame = lambda n: safe_zones(plain(n)[..., ::-1])[..., ::-1]
     write(a.out or p.build / f"{cut.name}-sheet.png", output.sheet(r, beats, a.columns))
 
 
@@ -160,10 +243,13 @@ def main() -> None:
     c.add_argument("--audio", required=True)
     c.add_argument("--cover", required=True)
     command(analyze, "tempo, structure and per-frame audio signals")
+    c = command(brief, "brief.md: song structure, cover inks, used looks and unused directions")
+    c.add_argument("--force", action="store_true")
     command(prepare, "cut the cover into layers with the project's prepare.py")
     c = command(sheet, "contact sheet, by default the middle of every shot", cut=True)
     c.add_argument("--beats", help="for example 0,16,31.5")
     c.add_argument("--columns", type=int, default=4)
+    c.add_argument("--zones", action="store_true", help="shade what Instagram covers in a vertical video")
     c.add_argument("--size", type=int, default=360, help="short side of each tile in pixels")
     c.add_argument("--out", type=Path)
     c = command(still, "one full-quality frame", cut=True)
@@ -173,6 +259,9 @@ def main() -> None:
     c.add_argument("beats", type=spans, help="for example 48:64")
     c.add_argument("--size", type=int, default=360)
     c.add_argument("--out", type=Path)
+    c = command(review, "watch the whole cut and report flaws and likeness to earlier videos", cut="all")
+    c.add_argument("--remember", action="store_true", help="add the full cut to the memory of looks, once approved")
+    c.add_argument("--released", action="store_true", help="with --remember: the song is out, so store it in this public repository")
     c = command(render, "render at full quality; run again to continue after an interruption", cut="all")
     c.add_argument("--redo", type=spans, help="after a contained change, redo only these beats, for example 48:64,208:224")
     c.add_argument("--keep", action="store_true", help="after a change, keep finished pieces and only fill the missing ones")

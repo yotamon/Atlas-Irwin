@@ -67,6 +67,7 @@ class Cut:
     start: float | None = None  # beats; None means the start / end of the song
     end: float | None = None
     supersample: int = 2
+    shutter: int = 1  # moments averaged per frame; 4 to 8 gives fast camera moves real motion blur, at that cost
     audio_fade_in: float = 0.0
     audio_fade_out: float = 0.0
     label: str | None = None  # used in the delivered file name

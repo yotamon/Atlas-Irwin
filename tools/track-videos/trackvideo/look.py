@@ -50,6 +50,8 @@ class Look:
 
     #: Final shader. Gets tA (this shot), tB (previous shot), uMix, uKind (Shot.transition), uSeed.
     post: str = PLAIN_POST
+    #: Hold each drawing for this many frames, as in hand animation "on twos". The camera stays smooth.
+    hold: int = 1
 
     def __init__(self, root: Path, layers: Path, cut: Cut, song: Song):
         self.root, self.layers, self.cut, self.song = root, layers, cut, song
