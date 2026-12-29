@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Runs the tool from any directory: tools/track-videos/tv <command> <project> ...
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+python="${TRACKVIDEO_HOME:-$HOME/.cache/trackvideo}/venv/bin/python"
+[ -x "$python" ] || { echo "run $here/setup.sh first" >&2; exit 1; }
+PYTHONPATH="$here${PYTHONPATH:+:$PYTHONPATH}" exec "$python" -m trackvideo "$@"

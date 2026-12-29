@@ -1,0 +1,28 @@
+name: Track Video Tools CI
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "tools/track-videos/**"
+      - ".github/workflows/track-video-tools-ci.yml"
+  push:
+    branches: [main]
+    paths:
+      - "tools/track-videos/**"
+      - ".github/workflows/track-video-tools-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: tools/track-videos/setup.sh pytest==9.1.1
+      - run: ~/.cache/trackvideo/venv/bin/python -m pytest -q tools/track-videos/tests

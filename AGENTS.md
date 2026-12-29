@@ -29,6 +29,7 @@ Common routes:
 - Audio intelligence -> `docs/audio-intelligence-v4.md`
 - AI control plane -> `docs/ai-control-plane.md`
 - Marketing site -> `docs/marketing/README.md` and the specific marketing artifact needed
+- Atlas Irwin track videos (standalone Python tool) -> `tools/track-videos/README.md`
 - Durable architecture decisions -> `docs/adr/README.md` and the relevant ADR
 
 Do not read unrelated documents merely because they exist.

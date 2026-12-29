@@ -8,6 +8,7 @@ test("deployment-neutral engineering files skip Vercel", () => {
     "tests/music-intelligence.test.mjs",
     "e2e/studio.spec.ts",
     "apps/library-bridge/src-tauri/src/main.rs",
+    "tools/track-videos/trackvideo/renderer.py",
     "services/media-worker/tests/test_automix.py",
     "services/media-worker/benchmarks/evaluate_mir.py",
     "services/media-worker/requirements-audio-benchmark.txt",
