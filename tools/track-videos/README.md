@@ -15,7 +15,7 @@ Every video must look completely different from the others, and all of them must
 | Tempo, beat grid, structure, edit plan, best Reel stretch | [STYLE.md](atlas/STYLE.md): what is always true, what must change | The idea |
 | Per-frame signals: kick, mids, highs, spectrum, notes | Print techniques: how ink lands on paper | Every scene, and what the music moves in it |
 | Shots, cameras, several cuts, held drawings, motion blur | Reading a cover: layout, lettering, inks, cut-outs | Palette, composition, transitions, framing |
-| Sheets, stills, previews, rendering, delivery checks | Bringing a figure to life, movement with weight, memory of looks, review | The edit: which shot on which beat |
+| Sheets, stills, previews, rendering, delivery checks | Movement with weight, memory of looks, review | The edit: which shot on which beat |
 
 The engine has no look. The house style shares how ink behaves, never what is drawn: no scenes, characters or
 objects. Do not copy scenes from an earlier video into a new one.

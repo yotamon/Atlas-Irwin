@@ -4,7 +4,6 @@ import numpy as np
 import pytest
 
 from atlas import cover, ink, looks, motion, review
-from atlas.puppet import Part, Puppet, Still, Strand
 from trackvideo import plan
 
 
@@ -89,39 +88,6 @@ def test_cover_layout_and_inks():
     assert names[0][1] > names[1][1] > 0.15
     with pytest.raises(ValueError):
         cover.layout(np.zeros((300, 300, 3), np.uint8))
-
-
-def arm():
-    box = lambda x0, y0, x1, y1: [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]  # noqa: E731
-    return Puppet((400, 300), [
-        Part("upper", box(.30, .45, .42, .55), pivot=(.25, .5), depth=.5),
-        Part("fore", box(.55, .45, .65, .55), pivot=(.48, .5), parent="upper"),
-    ], [Strand("ribbon", box(.2, .75, .8, .85), anchor=(.2, .8))], [Still(box(.05, .05, .15, .15))], cells=80)
-
-
-def test_puppet_turns_its_parts_and_leaves_the_rest_alone():
-    p = arm()
-    assert np.allclose(p.pose({}, swing=0), p.uv, atol=1e-9)
-    posed = p.pose({"upper": 20}, swing=0)
-    moved = posed - p.uv
-    at = lambda x, y: (round(y * (p.ny - 1)), round(x * (p.nx - 1)))  # noqa: E731
-    # Turned clockwise about the shoulder, the forearm goes down by about its distance from it.
-    assert moved[at(.60, .5)][1] * p.aspect == pytest.approx(.35 * np.sin(np.radians(20)), abs=.02)
-    assert np.abs(moved[at(.1, .1)]).max() < 0.005 and np.abs(moved[[0, -1]]).max() < 0.005
-    assert p.folded(p.uv) == 0
-    assert p.folded(p.pose({"upper": 170})) > 0.01
-    with pytest.raises(KeyError):
-        p.pose({"leg": 3})
-
-
-def test_ribbon_waves_from_its_anchor():
-    p = arm()
-    far, near = [], []
-    for t in np.linspace(0, 2, 20):
-        d = np.abs(p.pose({}, seconds=t) - p.uv)[..., 1]
-        far.append(d[round(.8 * (p.ny - 1)), round(.75 * (p.nx - 1))])
-        near.append(d[round(.8 * (p.ny - 1)), round(.21 * (p.nx - 1))])
-    assert max(far) > 0.01 > 2.5 * max(near)
 
 
 def test_poses_strike_on_the_beat_and_settle():

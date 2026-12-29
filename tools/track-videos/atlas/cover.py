@@ -119,3 +119,22 @@ def distance_field(mask: np.ndarray, reach: float = 32) -> np.ndarray:
     inside = (mask > 127).astype(np.uint8)
     d = cv2.distanceTransform(inside, cv2.DIST_L2, 5) - cv2.distanceTransform(1 - inside, cv2.DIST_L2, 5)
     return np.clip(128 + d * 127 / reach, 0, 255).astype(np.uint8)
+
+
+def travel(cost: np.ndarray, start: tuple[float, float]) -> np.ndarray:
+    """Cheapest path from start (x, y in cells) to everywhere. For ink that spreads along a drawing."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import dijkstra
+
+    h, w = cost.shape
+    index = np.arange(h * w).reshape(h, w)
+    rows, cols, price = [], [], []
+    for dy, dx in ((0, 1), (1, 0), (1, 1), (1, -1), (1, 2), (2, 1), (1, -2), (2, -1)):
+        ys, xs = slice(0, h - dy), slice(max(0, -dx), w - max(0, dx))
+        yt, xt = slice(dy, h), slice(max(0, dx), w + min(0, dx))
+        rows.append(index[ys, xs].ravel())
+        cols.append(index[yt, xt].ravel())
+        price.append((np.hypot(dx, dy) * (cost[ys, xs] + cost[yt, xt]) / 2).ravel())
+    graph = coo_matrix((np.concatenate(price), (np.concatenate(rows), np.concatenate(cols))), (h * w, h * w)).tocsr()
+    x, y = (int(round(np.clip(v, 0, m - 1))) for v, m in zip(start, (w, h)))
+    return dijkstra(graph, directed=False, indices=index[y, x]).reshape(h, w).astype("f4")

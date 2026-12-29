@@ -78,14 +78,5 @@ class Look:
         """Extra or overriding uniforms for the scene shader. Unknown names are ignored."""
         return {}
 
-    def meshes(self, f: Frame) -> dict[str, tuple[Any, Any, Any]]:
-        """Shapes that bend, redrawn for every frame: {texture name: (positions, values, triangles)}.
-
-        positions are 0..1 with y down, values are up to four numbers per point. The scene shader reads the values,
-        smoothly spread over the bent shape, from that texture; alpha is 0 where the shape is not. Carrying picture
-        coordinates instead of colours keeps the drawing sharp at any zoom (see atlas/puppet.py).
-        """
-        return {}
-
     def post_uniforms(self, f: Frame) -> dict[str, Any]:
         return {}

@@ -40,16 +40,17 @@ behaves, not what is drawn.
 
 Check every new video against these. The first two matter most.
 
-- **Someone performs.** A figure on the cover must live: breathe, sway, turn her head, let her hair follow
-  (`atlas/puppet.py`). A still person with things moving around her looks like a screensaver.
+- **The artwork stays whole.** Never bend, stretch or warp the cover or anyone on it: no puppet joints, no liquify, no
+  waving hair or ribbons made by distorting the drawing. It reads as a filter, not as animation. Life comes
+  from the camera, from depth between clean layers, from light and ink, and from new elements drawn to move.
 - **Something changes.** The last image must mean more than the first. Say the change in one sentence ("she dances the
   cover out of black and white") and let every shot carry it forward.
-- **Movement has weight.** Poses strike on the beat with a small wind-up and an overshoot (`motion.poses`). Children
-  move a fraction later than their parent: shoulder, elbow, wrist. Use `uBounce` for heavy things and `uHit` for light.
+- **Movement has weight.** Drawn elements strike on the beat with a small wind-up and an overshoot (`motion.poses`).
+  Use `uBounce` for heavy things and `uHit` for light.
 - **The band is heard in the picture.** Kick, clap, hat and bass each move a different thing, and only that thing.
 - **The camera has a reason.** Close for feeling, wide for release, a detail for rhythm. Change shot size at a cut;
   two similar sizes in a row look like a mistake.
-- **There is depth.** Near and far slide apart (`depth` and `view` in a puppet), light falls from one side.
+- **There is depth.** Clean layers slide apart as the camera moves, light falls from one side.
 - **It is finished as a release**: 4K master, vertical cut, Canvas loop and thumbnail (see README).
 
 ## Avoid
@@ -75,7 +76,5 @@ full render, delivery. A direction is cheap to change before the scenes exist an
 - Techniques (`ink.py`): stipple, labyrinth, halftone, engraving, woodcut, crosshatch, mezzotint. Use one, at most two.
 - `hold = 2` draws on twos, for a hand-animated feel. `Cut(..., shutter=4)` adds true motion blur, at four times the
   render time.
-- `puppet.py`: turns the cover itself into an elastic sheet with joints and flowing strands. Trace rough areas; there are
-  no cut edges to hide. `folded()` tells how much of the sheet a pose turns inside out: over about 1% shows.
-- `motion.py`: springs, key poses, body sway and hand-held drift.
+- `motion.py`: springs, key poses, sway and hand-held drift.
 - `cover.py`: finds the art and lettering of a house-layout cover, reads its inks, enlarges and cuts out figures.

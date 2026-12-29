@@ -38,7 +38,6 @@ class Renderer:
         # Projects analysed before hits existed keep working; run analyze again to get them.
         for name, key in (("tHits", "hits"), ("tBounce", "bounce")):
             self.data(name, features.get(key, np.zeros((len(features["kick"]), 4), "f4"))[:, None, :])
-        self._meshes: dict[str, Any] = {}
         look.load(self)
 
         inner = (self.width * self.supersample, self.height * self.supersample)
@@ -95,27 +94,6 @@ class Renderer:
         target[1].use()
         vao.render()
 
-    def _bend(self, name: str, positions, values, faces, size: int = 1024) -> None:
-        points, values = np.asarray(positions, "f4").reshape(-1, 2), np.asarray(values, "f4").reshape(-1, np.shape(values)[-1])
-        values = np.concatenate([values, np.zeros((len(values), 3 - values.shape[1]), "f4")], 1) if values.shape[1] < 3 else values
-        key = (name, len(points), len(faces))
-        if key not in self._meshes:
-            texture = self.ctx.texture((size, size), 4, dtype="f4")
-            texture.repeat_x = texture.repeat_y = False
-            program = self.ctx.program(
-                vertex_shader="#version 330\nin vec2 at;in vec3 v;out vec3 c;void main(){c=v;gl_Position=vec4(at*2.-1.,0,1);}",
-                fragment_shader="#version 330\nin vec3 c;out vec4 O;void main(){O=vec4(c,1);}")
-            buffer = self.ctx.buffer(reserve=len(points) * 20, dynamic=True)
-            index = self.ctx.buffer(np.asarray(faces, "i4").tobytes())
-            self._meshes[key] = (buffer, self.ctx.vertex_array(program, [(buffer, "2f 3f", "at", "v")], index),
-                                 self.ctx.framebuffer([texture]))
-            self.textures[name] = texture
-        buffer, vao, target = self._meshes[key]
-        buffer.write(np.concatenate([points, values[:, :3]], 1).astype("f4").tobytes())
-        target.use()
-        target.clear()
-        vao.render()
-
     def _moment(self, n: float, index: int) -> Frame:
         t, F = n / self.song.fps, self.features
         k = min(int(n), len(F["kick"]) - 1)
@@ -140,8 +118,6 @@ class Renderer:
             uCam=camera, uP=p, uHit=f.hits, uBounce=f.bounce,
         )
         uniforms.update(self.look.uniforms(f))
-        for mesh, shape in self.look.meshes(f).items():
-            self._bend(mesh, *shape)
         self._run(self._programs[name], target, uniforms, self.textures)
 
     def frame(self, n: int) -> np.ndarray:
