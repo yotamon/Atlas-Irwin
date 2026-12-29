@@ -21,6 +21,7 @@ from .timeline import Cut, Song
 BT709 = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-pix_fmt", "yuv420p"]
 PIECE_SECONDS = 6
 PHONE_LIMIT = 25_000_000  # the Claude Android app may not open anything larger
+BEST_LIMIT = 450e6  # the project folder refuses files of about 500 MB
 PHONE_TARGET = 23_000_000
 
 
@@ -141,6 +142,11 @@ def phone_settings(width: int, height: int, seconds: float) -> dict:
     return {"audio": audio, "video": video, "width": round(width * scale / 2) * 2, "height": round(height * scale / 2) * 2}
 
 
+def best_rate(seconds: float) -> int:
+    """kbit/s for the best-quality file: 18 Mbit/s, less for a long song so the shared folder can hold the file."""
+    return min(18000, int(BEST_LIMIT * 8 / seconds / 1000 - 320))
+
+
 def safe_name(text: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[^\w\s().,&-]", "", text)).strip()
 
@@ -187,7 +193,9 @@ def deliver(project: Project, cut: Cut, out: Path, audio: Path | None = None, sa
     local = project.build / "deliver"
     local.mkdir(exist_ok=True)
     say(f"{cut.name}: encoding the best-quality file")
-    ffmpeg(*inputs, "-c:v", "libx264", "-preset", "medium", "-b:v", "18M", "-maxrate", "26M", "-bufsize", "36M",
+    rate = best_rate(seconds)
+    ffmpeg(*inputs, "-c:v", "libx264", "-preset", "medium", "-b:v", f"{rate}k",
+           "-maxrate", f"{int(rate * 1.45)}k", "-bufsize", f"{rate * 2}k",
            "-c:a", "aac", "-b:a", "320k", *tail, local / "best.mp4")
     s = phone_settings(cut.width, cut.height, seconds)
     say(f"{cut.name}: encoding the phone file, {s['width']}x{s['height']}")

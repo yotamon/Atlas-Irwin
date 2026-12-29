@@ -26,6 +26,11 @@ def test_measured_tempo(song_file):
     assert found["phase"] == pytest.approx(0.2, abs=0.03)
 
 
+def test_a_long_song_still_fits_the_shared_folder():
+    assert output.best_rate(32) == 18000
+    assert (output.best_rate(420) + 320) * 1000 / 8 * 420 <= 450e6
+
+
 def test_replacement_audio_is_aligned(song_file, tmp_path):
     late = tmp_path / "late.wav"
     output.ffmpeg("-i", song_file, "-af", "adelay=50:all=1", late)
