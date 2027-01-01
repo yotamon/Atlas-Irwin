@@ -1,10 +1,17 @@
 import type { MusicMapSection } from "@/lib/video-director/creative-director";
 import audioSnapshot from "./audio-snapshot.json";
 
-/** Change this once when marketing moves to /. No product hostname assumption. */
-export const MARKETING_BASE = "/website";
+/**
+ * Visitors reach this path on yotamfaraggi.com, which proxies it here together with
+ * /ensemblis-static (see assetPrefix in next.config.ts). Anything the pages load from
+ * this app must therefore live under one of those two paths.
+ */
+export const MARKETING_ORIGIN = "https://yotamfaraggi.com";
+export const MARKETING_BASE = "/ensemblis";
 export const UPLOAD_PATH = "/studio/music/import";
-export const ANALYZE_URL = `/studio/login?next=${encodeURIComponent(UPLOAD_PATH)}`;
+/** Redirects to Studio on its own host. Link with <a>: it can leave this origin. */
+export const STUDIO_LOGIN_URL = `${MARKETING_BASE}/studio/login`;
+export const ANALYZE_URL = `${STUDIO_LOGIN_URL}?next=${encodeURIComponent(UPLOAD_PATH)}`;
 export const marketingPath = (path = "") => `${MARKETING_BASE}${path}` || "/";
 export type CapabilityStatus = "live" | "beta" | "coming-soon" | "vision";
 export type PillarId = "analysis" | "mastering" | "mix" | "promote";
@@ -125,7 +132,7 @@ export const demoTrack = {
   id: "atlas-baby-dont-stop",
   title: "Baby Don't Stop",
   artist: "Atlas Irwin",
-  artwork: "/releases/dance-in-color/cover.webp",
+  artwork: `${MARKETING_BASE}/dancing-in-color.webp`,
   audio:
     "https://zhyjnpajlvwwbvuryeyv.supabase.co/storage/v1/object/public/public-media/c8d2e5a6-148c-4997-859a-b3e7bd75b54e/library/83883a9a-22dd-43c3-bb68-bad2913d9d36-Baby-Don-t-Stop.mp3",
   provenance: "Real artist audio · illustrative analysis",

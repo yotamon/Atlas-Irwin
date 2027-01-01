@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Instrument_Serif } from "next/font/google";
-import { marketingPath } from "@/lib/marketing-site/content";
+import { MARKETING_ORIGIN, marketingPath } from "@/lib/marketing-site/content";
 import "../studio/design-system/tokens.css";
 import "./website.css";
 
@@ -13,6 +13,8 @@ const editorial = Instrument_Serif({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(MARKETING_ORIGIN),
+  alternates: { canonical: "./" },
   title: {
     default: "Ensemblis — Your music. Understood.",
     template: "%s — Ensemblis",
@@ -28,7 +30,7 @@ export const metadata: Metadata = {
     siteName: "Ensemblis",
   },
   twitter: { card: "summary_large_image" },
-  icons: { icon: "/ensemblis-mark.svg", apple: "/ensemblis-mark.svg" },
+  icons: { icon: marketingPath("/mark.svg"), apple: marketingPath("/mark.svg") },
 };
 export const viewport: Viewport = { themeColor: "#080b09" };
 

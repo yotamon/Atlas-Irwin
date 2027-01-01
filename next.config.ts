@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { getSiteUrl } from "./lib/site-url";
 
 const vercelLiveSrc = "https://vercel.live https://*.vercel.live";
 
@@ -57,6 +58,9 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  // yotamfaraggi.com serves /ensemblis by proxying this app, so build assets need a
+  // path that cannot collide with that site's own /_next files.
+  assetPrefix: "/ensemblis-static",
   images: {
     formats: ["image/avif", "image/webp"],
     minimumCacheTTL: 60 * 60 * 24 * 30,
@@ -69,6 +73,17 @@ const nextConfig: NextConfig = {
     ],
   },
   poweredByHeader: false,
+  async redirects() {
+    return [
+      {
+        // Absolute, because visitors follow this from yotamfaraggi.com. Studio keeps
+        // its own host: OAuth callbacks and session cookies are registered there.
+        source: "/ensemblis/studio/:path*",
+        destination: `${getSiteUrl()}/studio/:path*`,
+        permanent: false,
+      },
+    ];
+  },
   async headers() {
     return [
       {

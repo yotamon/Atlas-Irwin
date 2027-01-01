@@ -5,6 +5,8 @@ html:has(.marketing-root) {
   scroll-padding-top: 90px;
 }
 body:has(.marketing-root) {
+  /* Also avoids a request that would 404 behind the yotamfaraggi.com proxy. */
+  --texture-image: none;
   background: #080b09;
 }
 .marketing-root {
