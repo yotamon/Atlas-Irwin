@@ -13,7 +13,7 @@ export function GET() {
     background_color: "#080b09",
     theme_color: "#080b09",
     icons: [
-      { src: "/ensemblis-mark.svg", sizes: "any", type: "image/svg+xml" },
+      { src: marketingPath("/mark.svg"), sizes: "any", type: "image/svg+xml" },
     ],
   };
   return Response.json(manifest, {

@@ -5,6 +5,7 @@ import {
   isLocalStudioBypassHost,
 } from "@/lib/auth/local-studio";
 import { ENSEMBLIS_ACTIVE_ARTIST_COOKIE } from "@/lib/ensemblis-product";
+import { MARKETING_BASE } from "@/lib/marketing-site/content";
 import { getSiteUrl } from "@/lib/site-url";
 import { studioReturnPath } from "@/lib/auth/studio-return-path";
 import {
@@ -81,6 +82,10 @@ function isGlobalSystemPath(pathname: string) {
   ].some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
 }
 
+function isMarketingPath(pathname: string) {
+  return pathname === MARKETING_BASE || pathname.startsWith(`${MARKETING_BASE}/`);
+}
+
 function addHostAndWwwVariant(hosts: Set<string>, input: string) {
   const hostname = normalizeRequestHostname(input);
   if (!hostname) return;
@@ -127,6 +132,9 @@ async function routeArtistHostname(request: NextRequest, host: string) {
     return new NextResponse(null, { status: 404 });
   }
   if (isGlobalSystemPath(pathname)) return null;
+  // The Ensemblis website is published on the platform's own hosts only. On any
+  // other artist domain this path still belongs to that artist's Site.
+  if (isMarketingPath(pathname) && isTrustedNonTenantHost(host)) return null;
 
   let resolved: Awaited<ReturnType<typeof resolveSiteHostForProxy>> = null;
   try {

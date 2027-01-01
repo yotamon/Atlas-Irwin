@@ -16,6 +16,7 @@ import {
   demoTrack,
   faqs,
   marketingPath,
+  STUDIO_LOGIN_URL,
   pillars,
   waveform,
   type PillarId,
@@ -48,13 +49,13 @@ export function AnalyzeLink({
   compact?: boolean;
 }) {
   return (
-    <Link
+    <a
       className={`${s.cta} ${compact ? s.compact : ""}`}
       href={ANALYZE_URL}
       onClick={() => trackMarketingEvent("analyze_clicked", { section })}
     >
       Analyze a track <Arrow />
-    </Link>
+    </a>
   );
 }
 
@@ -123,9 +124,9 @@ function Nav() {
           <Link href={marketingPath("#possibilities")}>Product</Link>
           <Link href={marketingPath("#demo")}>Listen & explore</Link>
           <Link href={marketingPath("/pricing")}>Access</Link>
-          <Link className={s.signIn} href="/studio/login">
+          <a className={s.signIn} href={STUDIO_LOGIN_URL}>
             Sign in <span aria-hidden="true">↗</span>
-          </Link>
+          </a>
           <AnalyzeLink section="navigation" compact />
         </div>
       </nav>
@@ -161,10 +162,10 @@ function Footer() {
         </div>
         <div>
           <span className={s.eyebrow}>Your next move</span>
-          <Link href={ANALYZE_URL}>
+          <a href={ANALYZE_URL}>
             Analyze a track <span aria-hidden="true">↗</span>
-          </Link>
-          <Link href="/studio/login">Sign in to Studio</Link>
+          </a>
+          <a href={STUDIO_LOGIN_URL}>Sign in to Studio</a>
           <p>
             Built around your music.
             <br />
@@ -700,6 +701,7 @@ function PromoInstrument() {
       <div className={s.promoResult}>
         <div className={s.promoFrame}>
           <Image
+            unoptimized
             src={demoTrack.artwork}
             alt="Dancing In Color artwork transformed into a vertical teaser concept"
             fill
@@ -788,6 +790,7 @@ function Demo() {
       <div className={s.demoPanel}>
         <div className={s.demoTrackHeader}>
           <Image
+            unoptimized
             src={demoTrack.artwork}
             alt="Dancing In Color album cover"
             width={64}
@@ -871,9 +874,9 @@ function Demo() {
           <span>
             {demoTrack.provenance}. Visuals do not represent a live analysis.
           </span>
-          <Link href={ANALYZE_URL}>
+          <a href={ANALYZE_URL}>
             Now bring your music <span aria-hidden="true">↗</span>
-          </Link>
+          </a>
         </div>
       </div>
     </section>

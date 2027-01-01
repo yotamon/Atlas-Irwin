@@ -1,8 +1,9 @@
 # Ensemblis Marketing Website — Source of Truth
 
-**Status:** Website v1 implemented at `/website`; production-proof assets remain to be approved (see `website-implementation.md`)
+**Status:** Website v1 implemented at `/ensemblis`; production-proof assets remain to be approved (see `website-implementation.md`)
 
-**Target domain:** `ensemblis.com`  
+**Live at:** `https://yotamfaraggi.com/ensemblis`  
+**Target domain:** not decided. `ensemblis.com` currently serves another company's product, so this site cannot move there.  
 **Current repository:** `yotamon/Atlas-Irwin`  
 **Primary CTA:** `Analyze a track`  
 **Primary conversion:** Visitor → Track Upload  
